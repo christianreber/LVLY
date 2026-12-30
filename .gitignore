@@ -2,3 +2,24 @@
 xcuserdata/
 DerivedData/
 *.xcuserstate
+/.release/
+/PickMyPhotos *.xcodeproj/
+/LVLY.html
+/PickMyPhotos.html
+/.feedback/
+/design/
+/marketing/
+/distribution/
+/docs/private/
+/AppStore.plist
+/TestFlight.plist
+node_modules/
+*.xcarchive
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.ipa
+*.zip
+*.app
+.env*

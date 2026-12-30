@@ -2,17 +2,19 @@
 
 LVLY is a free photo and video viewer for iOS 18+ and macOS 15+. Compare similar shots, review cleanup suggestions on device and edit photos with seven filters. Available in English, German, French and Spanish.
 
-[Website](https://lvly.christianreber.com/) · [Support](https://lvly.christianreber.com/?info=support) · [Privacy](https://lvly.christianreber.com/?info=privacy)
+[App Store](https://apps.apple.com/app/id6848721925) · [Website](https://lvly.christianreber.com/) · [Support](https://lvly.christianreber.com/?info=support) · [Privacy](https://lvly.christianreber.com/?info=privacy)
+
+![LVLY on Mac and iPhone](website/lvly/social.jpg)
 
 ## Build and test
 
-This snapshot contains the native apps and tests. Its features may differ from the current App Store release.
+The repository includes both apps, unit tests and the [website](website/README.md). The main branch may be ahead of the App Store version.
 
 1. Open `PickMyPhotos.xcodeproj` in Xcode 27 or later. Allow Swift Package Manager to resolve Sparkle.
 2. Select **PickMyPhotos** for an iPhone simulator or **LVLYMac** for My Mac. Run with ⌘R and test with ⌘U. Choose your own team and bundle identifiers for distribution.
 3. If you change targets, sources or settings, edit `project.yml` and run `xcodegen generate` using [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-The separate **DemoLibrary** UI suite changes the Photos library. Use only a disposable simulator with the matching sample media. These fixtures are excluded from the snapshot.
+The separate **DemoLibrary** UI suite changes the Photos library. Use only a disposable simulator with the matching sample media. These fixtures are excluded from this repository.
 
 The code uses the [MIT License](LICENSE). See [credits and asset terms](NOTICES.md).
 
@@ -38,4 +40,11 @@ On Mac, Apple Photos keeps the original. For ordinary JPEG, PNG and HEIC files, 
 
 ## Mac updates
 
-In the website build, use **LVLY → Check for Updates**. Automatic checks run at launch and periodically by default and can be turned off in the same menu. Updates contact the LVLY website and use Sparkle to verify the signed feed and download. Builds from the source snapshot have no active update feed.
+In the website build, use **LVLY → Check for Updates**. Automatic checks run at launch and periodically by default and can be turned off in the same menu. Updates contact the LVLY website and use Sparkle to verify the signed feed and download. Local builds have no active update feed.
+
+## Maintainer builds
+
+Official builds use a local `.release/` directory with an XcodeGen overlay (`release.json`), `Mac-Info.plist` and export options (`AppStore.plist`, `TestFlight.plist`). Keep signing keys in Keychain. Run `release_dir=$(scripts/prepare-release.sh)` and archive the project in `$release_dir`. The checked-in project keeps example identifiers and has no automatic update feed.
+
+- For iOS, check the next build number in App Store Connect. Archive **PickMyPhotos** for generic iOS. Use the prepared App Store export options for review or TestFlight options for internal testing.
+- For Mac, archive **LVLYMac** for generic macOS, sign with Developer ID, notarize and staple. Verify with codesign, stapler and Gatekeeper. Zip the app with `ditto -c -k --keepParent` and use the pinned Sparkle release tools to sign the feed and archive with the existing key. Store prereleases outside Git. Follow the [website deployment steps](website/README.md#deploy).
