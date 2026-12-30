@@ -238,6 +238,8 @@ import XCTest
             XCTAssertFalse(
                 app.buttons.matching(NSPredicate(format: "label CONTAINS 'löschen'")).firstMatch.exists)
             XCTAssertTrue(app.descendants(matching: .any)["protectionReason"].firstMatch.exists)
+            XCTAssertTrue(app.buttons["stripKeep-1"].exists)
+            XCTAssertFalse(app.buttons["stripKeep-1"].isEnabled)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Protected"
             shot.lifetime = .keepAlways
@@ -253,6 +255,41 @@ import XCTest
             XCTAssertTrue(app.buttons["detail-0"].isSelected)
             app.buttons["Zurück"].tap()
             XCTAssertTrue(app.buttons["Fertig"].waitForExistence(timeout: 4))
+        }
+
+        @MainActor func testStripKeepWithoutChangingPreview() throws {
+            let app = try openTestLibrary(arguments: ["-EphemeralReview"])
+            app.buttons["cleanup"].tap()
+            let group = app.buttons.matching(identifier: "similarGroup").firstMatch
+            XCTAssertTrue(group.waitForExistence(timeout: 20), "Requires two or more similar demo photos")
+            group.tap()
+
+            let best = app.buttons["stripKeep-0"]
+            let second = app.buttons["stripKeep-1"]
+            XCTAssertTrue(second.waitForExistence(timeout: 5))
+            XCTAssertTrue(best.isSelected)
+            XCTAssertFalse(second.isSelected)
+            XCTAssertGreaterThanOrEqual(second.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(second.frame.height, 44)
+
+            // Tap below the visible circle, inside its expanded touch target.
+            second.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.78)).tap()
+            XCTAssertTrue(second.wait(for: \.isSelected, toEqual: true, timeout: 3))
+            XCTAssertTrue(best.isSelected)
+            XCTAssertTrue(app.buttons["detail-0"].isSelected)
+
+            let preview = app.buttons["detail-1"]
+            preview.tap()
+            XCTAssertTrue(preview.wait(for: \.isSelected, toEqual: true, timeout: 3))
+            let mark = app.buttons["keepShot-1"]
+            XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: true, timeout: 3))
+            recordScreen("StripKeep")
+            second.tap()
+            XCTAssertTrue(mark.wait(for: \.isSelected, toEqual: false, timeout: 3))
+            mark.tap()
+            XCTAssertTrue(second.wait(for: \.isSelected, toEqual: true, timeout: 3))
+            XCTAssertTrue(preview.isSelected)
+            XCTAssertTrue(best.isSelected)
         }
 
         @MainActor func testKeepTwoOfFour() throws {
@@ -1178,12 +1215,13 @@ import XCTest
 
 #if targetEnvironment(simulator)
     extension Flow {
-        @MainActor private func openTestLibrary() throws -> XCUIApplication {
+        @MainActor private func openTestLibrary(arguments: [String] = []) throws -> XCUIApplication {
             guard ProcessInfo.processInfo.environment["PICK_TEST_LIBRARY"] == "1" else {
                 throw XCTSkip("Use DemoLibrary on a dedicated simulator.")
             }
             continueAfterFailure = false
             let app = XCUIApplication()
+            app.launchArguments += arguments
             launch(app)
             XCTAssertTrue(app.collectionViews["timeline"].waitForExistence(timeout: 12))
             return app

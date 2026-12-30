@@ -40,11 +40,12 @@ struct PhotoStrip: UIViewRepresentable {
     var indices: [Int]? = nil
     let selected: Int
     let size: CGSize
-    var series = false
     var kept = Set<String>()
     var locked = Set<String>()
+    var toggleKeep: ((String) -> Void)? = nil
     var drafts: [Int: Recipe] = [:]
     let choose: (Int) -> Void
+    var series: Bool { toggleKeep != nil }
     var editor: Bool { indices != nil }
     var viewer: Bool { !series && !editor }
 
@@ -84,6 +85,11 @@ struct PhotoStrip: UIViewRepresentable {
         }
         required init?(coder: NSCoder) { fatalError() }
 
+        override func touchesShouldCancel(in view: UIView) -> Bool {
+            if source.series && view is UIControl { return true }
+            return super.touchesShouldCancel(in: view)
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             guard bounds.width > 0 else { return }
@@ -120,14 +126,17 @@ struct PhotoStrip: UIViewRepresentable {
                     if let reuse = pool.popLast() {
                         tile = reuse
                     } else {
-                        tile = Tile(frame: .zero)
-                        tile.addTarget(self, action: #selector(selectedTile(_:)), for: .touchUpInside)
+                        tile = Tile(series: source.series)
+                        tile.preview.addTarget(self, action: #selector(selectedTile(_:)), for: .touchUpInside)
+                        tile.mark?.addTarget(self, action: #selector(toggle(_:)), for: .touchUpInside)
                         addSubview(tile)
                     }
                     cells[position] = tile
-                    tile.tag = i
-                    tile.accessibilityIdentifier = (source.editor ? "frame-" : "detail-") + String(i)
-                    tile.accessibilityLabel = source.editor ? L10n.numberedPhoto(i + 1) : L10n.numberedShot(i + 1)
+                    tile.preview.tag = i
+                    tile.preview.accessibilityIdentifier = (source.editor ? "frame-" : "detail-") + String(i)
+                    tile.preview.accessibilityLabel = source.editor ? L10n.numberedPhoto(i + 1) : L10n.numberedShot(i + 1)
+                    tile.mark?.tag = i
+                    tile.mark?.accessibilityIdentifier = "stripKeep-\(i)"
                     tile.load(source.assets[i], options: options)
                 }
                 let inset: CGFloat = source.viewer && i != source.selected ? 4 : 0
@@ -144,22 +153,70 @@ struct PhotoStrip: UIViewRepresentable {
             for tile in pool { tile.removeFromSuperview() }
         }
 
-        @objc private func selectedTile(_ tile: Tile) { source.choose(tile.tag) }
+        @objc private func selectedTile(_ sender: UIButton) { source.choose(sender.tag) }
+
+        @objc private func toggle(_ sender: UIButton) {
+            guard source.assets.indices.contains(sender.tag) else { return }
+            let id = source.assets[sender.tag].localIdentifier
+            guard !source.locked.contains(id) else { return }
+            source.toggleKeep?(id)
+        }
     }
 
-    private final class Tile: UIButton {
-        private let photo = UIImageView()
-        private let badge = UIImageView()
+    // Clip only the inner corner of the touch target so that a center tap
+    // still previews a 70 × 64 thumbnail. The visible symbol is 22 pt.
+    private final class KeepButton: UIButton {
         private let check = UIImageView()
         private static let keepIcon = UIImage(systemName: "checkmark.circle.fill")?.applyingSymbolConfiguration(
             UIImage.SymbolConfiguration(paletteColors: [.white, .systemOrange]))
         private static let lockIcon = UIImage(systemName: "lock.circle.fill")?.applyingSymbolConfiguration(
             UIImage.SymbolConfiguration(paletteColors: [.white, .black.withAlphaComponent(0.65)]))
-        private var request: PHImageRequestID?
-        private var token: UInt = 0
+        private static let emptyIcon = UIImage(systemName: "circle", withConfiguration:
+            UIImage.SymbolConfiguration(weight: .medium))
+
         override init(frame: CGRect) {
             super.init(frame: frame)
-            isAccessibilityElement = true
+            check.tintColor = .white
+            check.backgroundColor = .black.withAlphaComponent(0.38)
+            check.layer.cornerRadius = 11
+            check.layer.shadowOpacity = 0.55
+            check.layer.shadowOffset = .zero
+            check.layer.shadowRadius = 2
+            addSubview(check)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            bounds.contains(point) && hypot(bounds.maxX - point.x, point.y) <= bounds.width
+        }
+
+        override var isHighlighted: Bool {
+            didSet { check.alpha = isHighlighted ? 0.55 : 1 }
+        }
+
+        func update(kept: Bool, locked: Bool) {
+            check.frame = CGRect(x: bounds.width - 27, y: 5, width: 22, height: 22)
+            guard check.image == nil || isSelected != kept || isEnabled == locked || displayedIndex != tag else { return }
+            displayedIndex = tag
+            isEnabled = !locked
+            isSelected = kept
+            check.image = locked ? Self.lockIcon : (kept ? Self.keepIcon : Self.emptyIcon)
+            let action = locked ? L10n.keepProtected : (kept ? L10n.unmarkKeep : L10n.chooseKeep)
+            accessibilityLabel = L10n.numberedShot(tag + 1) + ", " + action
+        }
+        private var displayedIndex: Int?
+    }
+
+    private final class Tile: UIView {
+        let preview = UIButton(type: .custom)
+        let mark: KeepButton?
+        private let photo = UIImageView()
+        private let badge = UIImageView()
+        private var request: PHImageRequestID?
+        private var token: UInt = 0
+        init(series: Bool) {
+            mark = series ? KeepButton(frame: .zero) : nil
+            super.init(frame: .zero)
             clipsToBounds = true
             layer.cornerRadius = 11
             layer.cornerCurve = .continuous
@@ -172,10 +229,8 @@ struct PhotoStrip: UIViewRepresentable {
             badge.layer.shadowOffset = .zero
             addSubview(photo)
             addSubview(badge)
-            check.layer.shadowOpacity = 0.6
-            check.layer.shadowOffset = .zero
-            check.layer.shadowRadius = 2
-            addSubview(check)
+            addSubview(preview)
+            if let mark { addSubview(mark) }
         }
         required init?(coder: NSCoder) { fatalError() }
         deinit { if let request { Images.manager.cancelImageRequest(request) } }
@@ -210,11 +265,12 @@ struct PhotoStrip: UIViewRepresentable {
         }
 
         func decorate(selected: Bool, draft: Bool, first: Bool, kept: Bool, locked: Bool) {
-            check.isHidden = !kept && !locked
-            if !check.isHidden { check.image = locked ? Self.lockIcon : Self.keepIcon }
-            check.frame = CGRect(x: bounds.width - 23, y: 4, width: 19, height: 19)
-            accessibilityValue = locked ? L10n.keepProtected : (kept ? L10n.keep : nil)
-            if isSelected != selected { isSelected = selected }
+            preview.frame = bounds
+            if preview.isSelected != selected { preview.isSelected = selected }
+            if let mark {
+                mark.frame = CGRect(x: bounds.width - 44, y: 0, width: 44, height: 44)
+                mark.update(kept: kept && !locked, locked: locked)
+            }
             layer.borderWidth = selected ? 2 : 0.6
             layer.borderColor = UIColor.white.withAlphaComponent(selected ? 1 : 0.13).cgColor
             photo.frame = bounds

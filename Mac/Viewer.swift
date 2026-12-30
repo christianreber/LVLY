@@ -503,40 +503,59 @@ struct Filmstrip: View {
     let current: String
 
     var body: some View {
-        let items = model.neighbors(current)
+        let comparing = model.inGroup && !model.editing
+        // All shots must be reachable without moving the comparison to a new photo.
+        let items = comparing ? model.visible[...] : model.neighbors(current)
+        let side: CGFloat = comparing ? 64 : 51
+        let spacing: CGFloat = 7
         ScrollViewReader { reader in
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 7) {
+                LazyHStack(spacing: spacing) {
                     ForEach(items) { photo in
-                        Button { model.choose(photo) } label: {
-                            Thumbnail(item: photo, edge: 144)
-                                .frame(width: 51, height: 51)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(.white.opacity(current == photo.id ? 1 : 0.12), lineWidth: 2))
-                                .overlay(alignment: .topTrailing) {
-                                    if model.inGroup && !model.editing && model.keeps(photo) {
-                                        Image(systemName: photo.removable ? "checkmark.circle.fill" : "lock.circle.fill")
-                                            .font(.system(size: 16)).symbolRenderingMode(.palette)
-                                            .foregroundStyle(.white, photo.removable ? PhotoStyle.accent : .black.opacity(0.65))
-                                            .shadow(radius: 2).padding(3)
+                        ZStack(alignment: .topTrailing) {
+                            Button { model.choose(photo) } label: {
+                                Thumbnail(item: photo, edge: 144)
+                                    .frame(width: side, height: side)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(.white.opacity(current == photo.id ? 1 : 0.12), lineWidth: 2))
+                                    .overlay(alignment: .bottom) {
+                                        if model.recipes[photo.id] != nil {
+                                            Circle().fill(.white).frame(width: 5, height: 5).shadow(radius: 2).padding(5)
+                                        }
                                     }
-                                }
-                                .overlay(alignment: .bottom) {
-                                    if model.recipes[photo.id] != nil {
-                                        Circle().fill(.white).frame(width: 5, height: 5).shadow(radius: 2).padding(5)
-                                    }
-                                }
-                        }.buttonStyle(.plain).id(photo.id).help(photo.title)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).help(photo.title)
                             .accessibilityLabel(photo.title)
+                            .accessibilityAddTraits(current == photo.id ? .isSelected : [])
+                            if comparing { keepButton(photo) }
+                        }.id(photo.id)
                     }
                 }
             }
             .scrollIndicators(.hidden)
             .onChange(of: current, initial: true) { reader.scrollTo(current, anchor: .center) }
         }
-        .frame(maxWidth: max(1, CGFloat(min(7, items.count)) * 58 - 7)).frame(height: 51)
+        .frame(maxWidth: max(1, CGFloat(min(7, items.count)) * (side + spacing) - spacing)).frame(height: side)
         .padding(8).floatingControls(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func keepButton(_ photo: MacMedia) -> some View {
+        let locked = !photo.removable
+        let kept = model.keeps(photo)
+        let label = locked ? L10n.keepProtected : (kept ? L10n.unmarkKeep : L10n.chooseKeep)
+        return Button { model.toggleKeep(photo) } label: {
+            Image(systemName: locked ? "lock.circle.fill" : kept ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 22, weight: .medium))
+                .symbolRenderingMode(.palette).foregroundStyle(.white, locked ? .black.opacity(0.65) : PhotoStyle.accent)
+                .background(.black.opacity(0.36), in: Circle()).shadow(radius: 2)
+                // The center of the thumbnail remains a preview target.
+                .frame(width: 34, height: 34).contentShape(Circle())
+        }
+        .buttonStyle(.plain).disabled(locked).help(label)
+        .accessibilityLabel(photo.title + ", " + label)
+        .accessibilityAddTraits(kept && !locked ? .isSelected : [])
     }
 }
 

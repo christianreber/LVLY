@@ -271,8 +271,9 @@ struct DetailView: View {
         PhotoStrip(
             assets: data.assets, selected: index,
             size: CGSize(width: 70, height: 64),
-            series: true, kept: series.marked,
-            locked: Set(data.assets.filter { !removable($0) }.map(\.localIdentifier)), choose: choose
+            kept: series.marked,
+            locked: Set(data.assets.filter { !removable($0) }.map(\.localIdentifier)),
+            toggleKeep: { id in series.toggle(id) }, choose: choose
         )
         .frame(height: 64)
     }

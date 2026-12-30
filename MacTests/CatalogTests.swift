@@ -1095,6 +1095,51 @@ extension CatalogTests {
         try await waitForUI { !model.selectingItems }
     }
 
+    @MainActor func testFilmstripKeepsWithoutMovingComparison() async throws {
+        let root = try fixtures()
+        defer { try? fm.removeItem(at: root) }
+        try fm.copyItem(at: root.appendingPathComponent("island.jpg"), to: root.appendingPathComponent("third.jpg"))
+        let model = try await scanned(root)
+        let group = try XCTUnwrap(model.groups.first)
+        guard group.count == 3 else { return XCTFail("Expected three photos") }
+        model.openSeries(group)
+        let strip = Filmstrip(model: model, current: group[0]).frame(width: 360, height: 100)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: strip)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+
+        func click(_ point: NSPoint) throws {
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            let down = try event(.leftMouseDown)
+            // SwiftUI can track the press synchronously inside mouseDown.
+            NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+            window.sendEvent(down)
+        }
+
+        // The last tile is one pitch right of center. AppKit measures y from the bottom.
+        let center = NSPoint(x: 180 + 71, y: 50)
+        let mark = NSPoint(x: center.x + 15, y: center.y + 15)
+        try click(mark)
+        try await waitForUI { model.series.marked == [group[0], group[2]] }
+        XCTAssertEqual(model.inspecting, group[0])
+        XCTAssertEqual(model.alternate, group[1])
+        XCTAssertNil(model.removal)
+        try click(NSPoint(x: mark.x + 14, y: mark.y)) // Just outside the visible symbol.
+        try await waitForUI { model.series.marked == [group[0]] }
+        XCTAssertEqual(model.inspecting, group[0])
+        try click(center)
+        try await waitForUI { model.inspecting == group[2] }
+        XCTAssertEqual(model.alternate, group[2])
+        XCTAssertEqual(model.series.marked, [group[0]])
+    }
+
     @MainActor func testKeyboardCleanupAndSeries() async throws {
         let root = try fixtures()
         defer { try? fm.removeItem(at: root) }
